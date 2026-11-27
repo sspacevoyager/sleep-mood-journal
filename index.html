@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sleep Calculator</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: linear-gradient(135deg, #0a0a2e 0%, #1a1a4e 50%, #0d0d3a 100%);
+    color: #e0e0f0;
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* Stars */
+  .stars { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+  .star {
+    position: absolute;
+    width: 2px; height: 2px;
+    background: #fff;
+    border-radius: 50%;
+    animation: twinkle var(--dur) ease-in-out infinite alternate;
+  }
+  @keyframes twinkle { 0% { opacity: 0.2; transform: scale(1); } 100% { opacity: 1; transform: scale(1.3); } }
+
+  .container {
+    position: relative; z-index: 1;
+    max-width: 600px; margin: 0 auto;
+    padding: 40px 20px 60px;
+    min-height: 100vh;
+  }
+
+  /* Header */
+  .header { text-align: center; margin-bottom: 32px; }
+  .moon { font-size: 48px; margin-bottom: 8px; filter: drop-shadow(0 0 20px rgba(184, 169, 255, 0.5)); }
+  .header h1 {
+    font-size: 28px; font-weight: 700;
+    background: linear-gradient(135deg, #b8a9ff, #7dd3fc);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .timezone {
+    font-size: 13px; color: #8888bb; margin-top: 6px;
+  }
+
+  /* Live clock */
+  .clock {
+    text-align: center; font-size: 48px; font-weight: 200;
+    letter-spacing: 4px; margin-bottom: 32px;
+    color: #b8a9ff;
+    text-shadow: 0 0 30px rgba(184, 169, 255, 0.4);
+  }
+  .clock-seconds { font-size: 24px; opacity: 0.5; }
+
+  /* Glass card */
+  .card {
+    background: rgba(255, 255, 255, 0.05);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 20px;
+    padding: 24px;
+    margin-bottom: 20px;
+    transition: all 0.3s ease;
+  }
+
+  /* Mode toggle */
+  .mode-toggle {
+    display: flex; gap: 8px;
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 14px; padding: 4px;
+    margin-bottom: 24px;
+  }
+  .mode-btn {
+    flex: 1; padding: 12px 16px;
+    border: none; border-radius: 12px;
+    background: transparent;
+    color: #8888bb; font-size: 14px; font-weight: 500;
+    cursor: pointer; transition: all 0.3s ease;
+  }
+  .mode-btn.active {
+    background: linear-gradient(135deg, rgba(184, 169, 255, 0.2), rgba(125, 211, 252, 0.2));
+    color: #e0e0f0;
+    box-shadow: 0 4px 15px rgba(184, 169, 255, 0.15);
+  }
+
+  /* Time input */
+  .time-input-wrap {
+    display: flex; align-items: center; justify-content: center;
+    gap: 12px; margin-bottom: 20px;
+  }
+  .time-input-wrap label { font-size: 14px; color: #8888bb; }
+  input[type="time"] {
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(184, 169, 255, 0.2);
+    border-radius: 12px; padding: 12px 16px;
+    color: #e0e0f0; font-size: 20px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.3s;
+  }
+  input[type="time"]:focus { border-color: rgba(184, 169, 255, 0.5); }
+  input[type="time"]::-webkit-calendar-picker-indicator { filter: invert(0.7); }
+
+  /* Slider */
+  .slider-wrap {
+    display: flex; align-items: center; gap: 12px;
+    font-size: 13px; color: #8888bb;
+    margin-bottom: 8px;
+  }
+  .slider-wrap input[type="range"] {
+    flex: 1; height: 4px; -webkit-appearance: none; appearance: none;
+    background: rgba(184, 169, 255, 0.2); border-radius: 2px; outline: none;
+  }
+  .slider-wrap input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 16px; height: 16px;
+    background: #b8a9ff; border-radius: 50%; cursor: pointer;
+    box-shadow: 0 0 10px rgba(184, 169, 255, 0.4);
+  }
+  .slider-val { min-width: 50px; text-align: right; color: #b8a9ff; font-weight: 500; }
+
+  /* Calculate button */
+  .calc-btn {
+    width: 100%; padding: 14px;
+    border: none; border-radius: 14px;
+    background: linear-gradient(135deg, #6c5ce7, #4a90d9);
+    color: #fff; font-size: 16px; font-weight: 600;
+    cursor: pointer; transition: all 0.3s ease;
+    margin-top: 16px;
+    box-shadow: 0 4px 20px rgba(108, 92, 231, 0.3);
+  }
+  .calc-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 25px rgba(108, 92, 231, 0.4); }
+  .calc-btn:active { transform: translateY(0); }
+
+  /* Sleep now button */
+  .sleep-now-btn {
+    width: 100%; padding: 16px;
+    border: none; border-radius: 14px;
+    background: linear-gradient(135deg, #6c5ce7, #4a90d9);
+    color: #fff; font-size: 16px; font-weight: 600;
+    cursor: pointer; transition: all 0.3s ease;
+    box-shadow: 0 4px 20px rgba(108, 92, 231, 0.3);
+  }
+  .sleep-now-btn:hover { transform: translateY(-2px); box-shadow: 0 6px 25px rgba(108, 92, 231, 0.4); }
+
+  /* Results */
+  .results { margin-top: 24px; }
+  .results-title {
+    font-size: 16px; font-weight: 600; margin-bottom: 16px;
+    color: #b8a9ff;
+  }
+
+  .cycle-card {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 20px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 14px;
+    margin-bottom: 10px;
+    transition: all 0.3s ease;
+    cursor: default;
+  }
+  .cycle-card:hover { background: rgba(255, 255, 255, 0.06); }
+  .cycle-card.recommended {
+    border-color: rgba(184, 169, 255, 0.3);
+    background: rgba(184, 169, 255, 0.08);
+    box-shadow: 0 0 20px rgba(184, 169, 255, 0.1);
+  }
+  .cycle-card.recommended::after {
+    content: 'BEST';
+    position: absolute; right: 16px; top: -8px;
+    background: linear-gradient(135deg, #6c5ce7, #4a90d9);
+    color: #fff; font-size: 10px; font-weight: 700;
+    padding: 2px 10px; border-radius: 8px;
+    letter-spacing: 1px;
+  }
+  .cycle-card { position: relative; }
+
+  .cycle-time {
+    font-size: 22px; font-weight: 600;
+    color: #e0e0f0;
+  }
+  .cycle-meta {
+    text-align: right;
+  }
+  .cycle-duration { font-size: 13px; color: #8888bb; }
+  .cycle-level {
+    font-size: 13px; font-weight: 600; margin-top: 2px;
+    display: flex; align-items: center; gap: 6px;
+    justify-content: flex-end;
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    display: inline-block;
+  }
+  .dot.green { background: #4ade80; box-shadow: 0 0 8px rgba(74, 222, 128, 0.5); }
+  .dot.yellow { background: #fbbf24; box-shadow: 0 0 8px rgba(251, 191, 36, 0.5); }
+  .dot.red { background: #f87171; box-shadow: 0 0 8px rgba(248, 113, 113, 0.5); }
+
+  /* Report */
+  .report {
+    margin-top: 20px;
+    padding: 20px;
+    background: rgba(184, 169, 255, 0.05);
+    border: 1px solid rgba(184, 169, 255, 0.1);
+    border-radius: 16px;
+  }
+  .report h3 {
+    font-size: 15px; font-weight: 600;
+    color: #b8a9ff; margin-bottom: 12px;
+  }
+  .report p {
+    font-size: 13px; line-height: 1.7;
+    color: #9999cc;
+  }
+  .report .tip {
+    display: flex; align-items: flex-start; gap: 8px;
+    margin-top: 8px;
+  }
+  .report .tip-icon { flex-shrink: 0; margin-top: 2px; }
+
+  .fade-in {
+    animation: fadeIn 0.4s ease-out;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+  @media (max-width: 480px) {
+    .clock { font-size: 36px; }
+    .container { padding: 24px 16px 40px; }
+    .cycle-time { font-size: 18px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="stars" id="stars"></div>
+
+<div class="container">
+  <div class="header">
+    <div class="moon">&#127769;</div>
+    <h1>Sleep Calculator</h1>
+    <div class="timezone" id="timezone"></div>
+  </div>
+
+  <div class="clock" id="clock"></div>
+
+  <div class="card">
+    <div class="mode-toggle">
+      <button class="mode-btn active" onclick="setMode('wake')" id="btn-wake">I want to wake up at...</button>
+      <button class="mode-btn" onclick="setMode('sleep')" id="btn-sleep">I'm going to sleep now</button>
+    </div>
+
+    <div id="mode-wake">
+      <div class="time-input-wrap">
+        <label for="wake-time">Wake up at</label>
+        <input type="time" id="wake-time" value="07:00">
+      </div>
+      <div class="slider-wrap">
+        <span>Fall asleep in</span>
+        <input type="range" id="offset" min="5" max="30" value="15" step="5" oninput="updateOffset()">
+        <span class="slider-val" id="offset-val">15 min</span>
+      </div>
+      <button class="calc-btn" onclick="calculateWake()">Calculate bedtimes</button>
+    </div>
+
+    <div id="mode-sleep" style="display:none">
+      <div class="slider-wrap">
+        <span>Fall asleep in</span>
+        <input type="range" id="offset2" min="5" max="30" value="15" step="5" oninput="updateOffset2()">
+        <span class="slider-val" id="offset2-val">15 min</span>
+      </div>
+      <button class="sleep-now-btn" onclick="calculateSleepNow()">Calculate wake times</button>
+    </div>
+  </div>
+
+  <div id="results"></div>
+</div>
+
+<script>
+  // Stars
+  const starsEl = document.getElementById('stars');
+  for (let i = 0; i < 80; i++) {
+    const s = document.createElement('div');
+    s.className = 'star';
+    s.style.left = Math.random() * 100 + '%';
+    s.style.top = Math.random() * 100 + '%';
+    s.style.setProperty('--dur', (2 + Math.random() * 3) + 's');
+    s.style.animationDelay = Math.random() * 3 + 's';
+    s.style.width = s.style.height = (1 + Math.random() * 2) + 'px';
+    starsEl.appendChild(s);
+  }
+
+  // Timezone
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  document.getElementById('timezone').textContent = tz;
+
+  // Clock
+  function updateClock() {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    const sec = String(now.getSeconds()).padStart(2, '0');
+    document.getElementById('clock').innerHTML = `${h}:${m}<span class="clock-seconds">:${sec}</span>`;
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  // Mode
+  function setMode(mode) {
+    document.getElementById('mode-wake').style.display = mode === 'wake' ? '' : 'none';
+    document.getElementById('mode-sleep').style.display = mode === 'sleep' ? '' : 'none';
+    document.getElementById('btn-wake').classList.toggle('active', mode === 'wake');
+    document.getElementById('btn-sleep').classList.toggle('active', mode === 'sleep');
+    document.getElementById('results').innerHTML = '';
+  }
+
+  function updateOffset() {
+    document.getElementById('offset-val').textContent = document.getElementById('offset').value + ' min';
+  }
+  function updateOffset2() {
+    document.getElementById('offset2-val').textContent = document.getElementById('offset2').value + ' min';
+  }
+
+  const CYCLE = 90; // minutes
+  const levels = [
+    { cycles: 6, label: 'Full Restore', color: 'green', desc: 'Complete recovery — body repair, memory consolidation, and emotional processing all fully completed.' },
+    { cycles: 5, label: 'Well Rested', color: 'green', desc: 'Excellent rest — most adults thrive here. All sleep stages well represented.' },
+    { cycles: 4, label: 'Moderate', color: 'yellow', desc: 'Functional but not optimal — you\'ll manage the day, but reaction time and creativity may dip.' },
+    { cycles: 3, label: 'Minimum', color: 'red', desc: 'Survival mode — use only when necessary. Expect reduced focus, mood, and immune function.' },
+  ];
+
+  function formatTime(date) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+
+  function durationStr(mins) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+
+  function renderResults(times, titleText) {
+    let html = `<div class="results fade-in"><div class="results-title">${titleText}</div>`;
+    times.forEach((t, i) => {
+      const level = levels[i];
+      const totalMin = level.cycles * CYCLE;
+      const isRec = level.cycles === 5;
+      html += `
+        <div class="cycle-card ${isRec ? 'recommended' : ''} fade-in" style="animation-delay:${i * 0.08}s">
+          <div>
+            <div class="cycle-time">${formatTime(t)}</div>
+            <div class="cycle-duration">${level.cycles} cycles &middot; ${durationStr(totalMin)}</div>
+          </div>
+          <div class="cycle-meta">
+            <div class="cycle-level"><span class="dot ${level.color}"></span>${level.label}</div>
+          </div>
+        </div>`;
+    });
+
+    // Report
+    const rec = levels[1]; // 5 cycles recommended
+    html += `
+      <div class="report fade-in" style="animation-delay:0.35s">
+        <h3>Sleep Report</h3>
+        <p>Each sleep cycle lasts ~90 minutes and includes light sleep, deep sleep, and REM phases. Waking between cycles (not during one) helps you feel refreshed.</p>
+        <div class="tip"><span class="tip-icon">&#128161;</span><p><strong>Recommended:</strong> ${rec.cycles} cycles (${durationStr(rec.cycles * CYCLE)}) — ${rec.desc}</p></div>
+        <div class="tip"><span class="tip-icon">&#127769;</span><p>Keep a consistent sleep schedule, avoid screens 30 min before bed, and keep your room cool (18-20 C).</p></div>
+        <div class="tip"><span class="tip-icon">&#9749;</span><p>Avoid caffeine at least 6 hours before bedtime for best results.</p></div>
+      </div>`;
+
+    html += '</div>';
+    document.getElementById('results').innerHTML = html;
+  }
+
+  function calculateWake() {
+    const [h, m] = document.getElementById('wake-time').value.split(':').map(Number);
+    const offset = parseInt(document.getElementById('offset').value);
+    const wake = new Date();
+    wake.setHours(h, m, 0, 0);
+    if (wake < new Date()) wake.setDate(wake.getDate() + 1);
+
+    const times = levels.map(l => {
+      const t = new Date(wake.getTime() - l.cycles * CYCLE * 60000 - offset * 60000);
+      return t;
+    });
+
+    renderResults(times, 'Go to bed at one of these times:');
+  }
+
+  function calculateSleepNow() {
+    const offset = parseInt(document.getElementById('offset2').value);
+    const now = new Date();
+    const fallAsleep = new Date(now.getTime() + offset * 60000);
+
+    const times = levels.map(l => {
+      return new Date(fallAsleep.getTime() + l.cycles * CYCLE * 60000);
+    });
+
+    renderResults(times, 'Set your alarm for one of these times:');
+  }
+</script>
+
+</body>
+</html>
