@@ -21,7 +21,7 @@ export default function Settings() {
     if (JSON.stringify(plan) === JSON.stringify(s.warnPlan)) return;
     const id = setTimeout(() => updateSettings({ warnPlan: plan }), 700);
     return () => clearTimeout(id);
-  }, [plan]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [plan]);
 
   async function doImport(obj, label) {
     const n = Object.keys(obj.entries || {}).length;

@@ -18,7 +18,7 @@ export default function Diary() {
     const e = data.entries[date];
     setDraft(e ? { ...blankEntry(data.settings, data.plan), ...e, tags: [...(e.tags || [])] } : blankEntry(data.settings, data.plan));
     setSupport(false);
-  }, [date]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [date]);
 
   const set = patch => setDraft(d => ({ ...d, ...patch }));
   const numField = f => e => set({ [f]: e.target.value === '' ? '' : +e.target.value });
@@ -98,7 +98,7 @@ export default function Diary() {
         <div className="btn-row">
           <button type="button" className="btn primary grow" onClick={save} disabled={saving}>{saving ? 'Saving…' : existing ? 'Update entry' : 'Save entry'}</button>
           {existing && <button type="button" className="btn danger" onClick={async () => {
-            if (confirm(`Delete the entry for ${fmt.day(date)}?`)) { await deleteEntry(date); setDate(d => d); setDraft(blankEntry(data.settings, data.plan)); toast('Entry deleted.'); }
+            if (confirm(`Delete the entry for ${fmt.day(date)}?`)) { await deleteEntry(date); setDraft(blankEntry(data.settings, data.plan)); toast('Entry deleted.'); }
           }}>Delete</button>}
         </div>
         {support && (
