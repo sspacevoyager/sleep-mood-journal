@@ -129,6 +129,9 @@ describe('push notifications', () => {
     const sub = { endpoint: 'https://push.example.com/abc', keys: { p256dh: 'BPk', auth: 'xyz' } };
     assert.equal((await c.call('POST', '/api/push/subscribe', { subscription: { ...sub, endpoint: 'http://insecure.example.com/x' } })).status, 400);
     assert.equal((await c.call('POST', '/api/push/subscribe', { subscription: { endpoint: 'https://x.example.com' } })).status, 400);
+    for (const endpoint of ['https://127.0.0.1/x', 'https://[::1]/x', 'https://localhost/x', 'https://router.lan/x', 'https://metadata.internal/x', 'https://push.example.com:8443/x']) {
+      assert.equal((await c.call('POST', '/api/push/subscribe', { subscription: { ...sub, endpoint } })).status, 400, endpoint);
+    }
     assert.equal((await (await c.call('POST', '/api/push/subscribe', { subscription: sub })).json()).devices, 1);
     assert.equal((await (await c.call('POST', '/api/push/subscribe', { subscription: sub })).json()).devices, 1); // idempotent
     await srv.stop();
@@ -176,13 +179,21 @@ describe('backups', () => {
     const srv = await startServer({ dataDir, env: { BACKUP_KEEP: '2' } });
     const c = client(srv.url);
     await c.login();
+    await c.call('POST', '/api/backups'); // snapshot taken while a session exists
     let r = await (await c.call('GET', '/api/backups')).json();
     assert.equal(r.enabled, true);
     assert.equal(r.backups.length, 1);
     assert.match(r.backups[0].name, /^sleep-\d{4}-\d{2}-\d{2}\.db$/);
     const file = await c.call('GET', `/api/backups/${r.backups[0].name}`);
     assert.equal(file.status, 200);
-    assert.equal(Buffer.from(await file.arrayBuffer()).subarray(0, 15).toString(), 'SQLite format 3');
+    const bytes = Buffer.from(await file.arrayBuffer());
+    assert.equal(bytes.subarray(0, 15).toString(), 'SQLite format 3');
+    const { DatabaseSync } = await import('node:sqlite');
+    const snapPath = path.join(dataDir, 'snap-check.db');
+    (await import('node:fs')).writeFileSync(snapPath, bytes);
+    const snap = new DatabaseSync(snapPath);
+    assert.equal(snap.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 0); // logged in, yet no sessions in the backup
+    snap.close();
     assert.equal((await c.call('GET', '/api/backups/..%2Fsleep.db')).status, 404);
     assert.equal((await c.call('GET', '/api/backups/sleep.db')).status, 404);
 

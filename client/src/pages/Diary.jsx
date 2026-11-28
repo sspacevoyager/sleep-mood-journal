@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useData, useToast } from '../store.jsx';
 import { Card, Scale, Level } from '../components/ui.jsx';
 import { SCALES, TAGS, blankEntry, derive, level, moodColor, moodText, computeAlerts, series, mergeCheckins, dailyMood } from '../lib/sleep.js';
-import { dkey, dur, todayKey } from '../lib/time.js';
+import { dur, todayKey } from '../lib/time.js';
 
 export default function Diary() {
   const { data, fmt, saveEntry, deleteEntry, deleteCheckin } = useData();

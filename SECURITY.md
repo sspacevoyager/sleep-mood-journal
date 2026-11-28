@@ -38,14 +38,15 @@ Sleep Calculator is a single-user, self-hosted app. One password protects one di
 - The app runs as a non-root user and is published only on `127.0.0.1` by default.
 
 **Data on your devices and push**
-- **Offline copy:** for offline use, the app keeps a copy of your data, and any changes not yet synced, in the browser's local storage on each device you log in from. Logging out removes both.
+- **Offline copy:** for offline use, the app keeps a copy of your data, and any changes not yet synced, in the browser's local storage on each device you log in from. Logging out removes both. If the server ends a device's session (*Log out other devices*, a password change or expiry), the copy is removed the next time that device connects; unsynced changes stay queued until you log in again.
 - **Push services:** the browser's push service (Apple, Google or Mozilla) only receives encrypted notifications with the reminder's title and text, never diary data. Push keys are created per installation and stored in the database.
-- **Backups:** daily snapshots are written with owner-only file permissions.
+- **Push endpoints:** the server only sends notifications to public HTTPS push-service addresses, never to IP addresses or local or internal hostnames.
+- **Backups:** daily snapshots are written with owner-only file permissions and exclude login sessions. They do contain the password hash and push keys, so a restored backup keeps working; treat backup files as private.
 
 ## What this does not protect against
 
 - **Server access.** The database (`sleep.db`), its daily snapshots and exported files are not encrypted. Anyone with access to the server, the Docker volume or a backup file can read the diary. Keep the server patched, restrict who can log in to it, and store backups privately.
 - **Plain HTTP.** Without HTTPS, the password and session cookie travel unencrypted. Always serve the app through HTTPS when it's reachable beyond your own machine.
 - **Weak passwords.** Rate limiting slows guessing but doesn't replace a long, unique password. There is no two-factor authentication.
-- **A shared or lost device.** The on-device copy stays until you log out. On a shared computer, always log out. For a lost phone, use *Log out other devices* (the copy remains readable on an unlocked phone).
+- **A shared or lost device.** The on-device copy stays until you log out. On a shared computer, always log out. For a lost phone, use *Log out other devices*; the copy stays readable on that phone until it next connects to the server.
 - **Lockout by an attacker.** Someone flooding the login with wrong passwords can keep it locked. Devices that are already signed in are not affected.

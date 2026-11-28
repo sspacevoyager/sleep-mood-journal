@@ -40,7 +40,7 @@ function Shell() {
   useEffect(() => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (tz && data.settings.timeZone !== tz) updateSettings({ timeZone: tz }).catch(() => {});
-  }, [data.settings.timeZone]);
+  }, [data.settings.timeZone, updateSettings]);
   const [checkin, setCheckin] = useState(false);
   const page = NAV.find(n => n.to === loc.pathname) || (loc.pathname === '/report' ? { title: 'Appointment report' } : NAV[0]);
   const alert = data.settings.alerts && computeAlerts(mergeCheckins(data.entries, data.checkins), data.settings, dailyMood(data.entries, data.checkins)).some(a => a.level === 'warn');

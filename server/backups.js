@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { db, setMeta } from './db.js';
 
@@ -24,6 +25,8 @@ export function initBackups({ dir, keep = 14, log = console }) {
     fs.rmSync(tmp, { force: true });
     db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
     fs.chmodSync(tmp, 0o600); // the diary is health data: owner-only
+    const snap = new DatabaseSync(tmp); // login sessions don't belong in a backup
+    try { snap.exec('DELETE FROM sessions; VACUUM;'); } finally { snap.close(); }
     fs.renameSync(tmp, file);
     const all = list();
     for (const old of all.slice(0, Math.max(0, all.length - keep))) fs.rmSync(path.join(dir, old.name));

@@ -238,11 +238,14 @@ app.delete('/api/checkins/:id', (req, res) => {
 /* ---------- push notifications ---------- */
 const push = initPush({ subject: VAPID_SUBJECT });
 app.get('/api/push', (req, res) => res.json({ publicKey: push.publicKey, devices: push.count() }));
+// Push endpoints are public push-service URLs (Apple, Google, Mozilla, Microsoft). The server
+// POSTs to them, so refuse IP literals, localhost and internal names.
+const publicHost = h => !/^(\[.*\]|\d+(\.\d+){3})$/.test(h) && h.includes('.') && !/(^|\.)(localhost|local|internal|lan|home|arpa)$/i.test(h);
 app.post('/api/push/subscribe', (req, res) => {
   const s = req.body?.subscription;
   let url;
   try { url = new URL(s?.endpoint); } catch { throw new Bad('Invalid subscription.'); }
-  if (url.protocol !== 'https:' || s.endpoint.length > 2048 || typeof s.keys?.p256dh !== 'string' || typeof s.keys?.auth !== 'string'
+  if (url.protocol !== 'https:' || url.port || !publicHost(url.hostname) || s.endpoint.length > 2048 || typeof s.keys?.p256dh !== 'string' || typeof s.keys?.auth !== 'string'
     || s.keys.p256dh.length > 200 || s.keys.auth.length > 100) throw new Bad('Invalid subscription.');
   db.prepare(`INSERT INTO push_subs (endpoint, p256dh, auth, label, created_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, label = excluded.label`)

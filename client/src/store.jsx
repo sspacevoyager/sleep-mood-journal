@@ -53,15 +53,23 @@ export function DataProvider({ children }) {
   // Keep a copy on this device so the app opens and works without a connection.
   useEffect(() => { if (data) try { storage.setItem(CACHE_KEY, JSON.stringify(data)); } catch {} }, [data]);
 
+  // The server rejected this device's session (logged out elsewhere, password changed, expired):
+  // remove the on-device copy of the diary. Unsynced changes stay queued and sync after logging in again.
+  const signedOut = useCallback(() => {
+    try { storage.removeItem(CACHE_KEY); } catch {}
+    setData(null);
+    setStatus('login');
+  }, []);
+
   const flush = useCallback(async () => {
     if (!outbox.size()) return true;
     const r = await outbox.flush(send);
-    if (r.stopped?.status === 401) setStatus('login');
+    if (r.stopped?.status === 401) signedOut();
     if (r.dropped) toast(`${r.dropped} offline change${r.dropped > 1 ? 's were' : ' was'} rejected by the server and not saved.`, 7000);
     setSync({ offline: !!r.stopped?.network, pending: r.remaining });
     if (!r.remaining && r.sent) { warned.current = false; toast('Offline changes synced.'); }
     return !r.remaining;
-  }, [toast]);
+  }, [toast, signedOut]);
 
   const load = useCallback(async () => {
     try {
@@ -70,12 +78,12 @@ export function DataProvider({ children }) {
       setSync({ offline: false, pending: outbox.size() });
       setStatus('ready');
     } catch (e) {
-      if (e.status === 401) { setStatus('login'); return; }
+      if (e.status === 401) { signedOut(); return; }
       const cached = e.network && readCache();
       if (cached) { setData(d => d || normalize(cached)); setSync({ offline: true, pending: outbox.size() }); setStatus('ready'); }
       else if (!dataRef.current) setStatus('error');
     }
-  }, [flush]);
+  }, [flush, signedOut]);
   useEffect(() => { load(); }, [load]);
 
   // Retry when the connection comes back, and every 30 s while changes are waiting.
@@ -101,12 +109,12 @@ export function DataProvider({ children }) {
         if (!warned.current) { warned.current = true; toast('You\'re offline. Changes are saved on this device and will sync automatically.', 6000); }
         return;
       }
-      if (e.status === 401) { setStatus('login'); return; }
+      if (e.status === 401) { outbox.add(op); signedOut(); return; }
       toast(`Couldn't save: ${e.message}`, 6000);
       load();
       throw e;
     }
-  }, [load, flush, toast]);
+  }, [load, flush, toast, signedOut]);
 
   const actions = useMemo(() => ({
     login: async password => { await api.post('/api/login', { password }); await load(); },

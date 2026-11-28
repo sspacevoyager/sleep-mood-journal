@@ -9,7 +9,7 @@ const MODES = [{ v: 'wake', t: 'Wake up at…' }, { v: 'now', t: 'Sleep now' }, 
 const loadUI = () => { try { return JSON.parse(localStorage.getItem('calc.ui')) || {}; } catch { return {}; } };
 
 export default function Calculator() {
-  const { data, fmt, updateSettings } = useData();
+  const { data, updateSettings } = useData();
   const now = useNow(30000);
   const [ui, setUIState] = useState(() => ({ mode: 'wake', wakeTime: data.plan.wake, sel: {}, ...loadUI() }));
   const setUI = patch => setUIState(u => { const n = { ...u, ...patch }; try { localStorage.setItem('calc.ui', JSON.stringify(n)); } catch {} return n; });

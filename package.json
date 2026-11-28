@@ -1,6 +1,6 @@
 {
   "name": "sleep-calculator",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "description": "Self-hosted sleep calculator and sleep & mood diary with insights, habits and reminders.",
   "license": "MIT",

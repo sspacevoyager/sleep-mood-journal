@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] - 2026-11-28
+
+### Security
+- Push subscriptions must point to a public HTTPS push service. IP addresses, custom ports, and local or internal hostnames are refused.
+- Daily backup snapshots no longer contain login sessions.
+- When the server ends a device's session (*Log out other devices*, a password change or expiry), that device's offline copy of the diary is removed on its next connection.
+
+### Fixed
+- Removed unused code found by linting.
+
 ## [2.2.0] - 2026-11-28
 
 ### Added
@@ -59,6 +69,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 - Single-page calculator for bedtimes and wake-up times based on 90-minute sleep cycles.
 
+[2.2.1]: https://github.com/sspacevoyager/sleep-calculator/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/sspacevoyager/sleep-calculator/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/sspacevoyager/sleep-calculator/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/sspacevoyager/sleep-calculator/compare/v1.1.0...v2.0.0
