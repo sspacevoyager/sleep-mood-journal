@@ -24,6 +24,10 @@ db.exec(`
     key TEXT PRIMARY KEY,            -- settings | plan | habits | reminders
     value TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,            -- password_salt | password_hash
+    value TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     created_at INTEGER NOT NULL,

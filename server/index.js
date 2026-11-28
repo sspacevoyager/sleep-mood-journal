@@ -2,6 +2,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { db, tx } from './db.js';
 
@@ -10,6 +11,12 @@ const PASSWORD = process.env.APP_PASSWORD || '';
 const SESSION_DAYS = 180;
 const KV_KEYS = new Set(['settings', 'plan', 'habits', 'reminders']);
 
+// Login throttling
+const WINDOW_MS = 15 * 6e4;
+const MAX_FAILS_PER_IP = 8;      // per client, per window
+const MAX_FAILS_GLOBAL = 50;     // across all clients, per window (stops distributed guessing)
+const MAX_CONCURRENT_LOGINS = 4; // password hashing runs off the main thread, but cap the work
+
 if (PASSWORD.length < 8) {
   console.error('APP_PASSWORD must be set and at least 8 characters long (see .env.example).');
   process.exit(1);
@@ -17,18 +24,55 @@ if (PASSWORD.length < 8) {
 
 const app = express();
 app.disable('x-powered-by');
-if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : process.env.TRUST_PROXY);
-app.use(express.json({ limit: '5mb' }));
+
+// Only honour X-Forwarded-* headers from a proxy on this machine or a private network
+// (e.g. nginx on the host, or the Docker bridge). If the app is exposed directly to the
+// internet, those headers are ignored, so clients can't spoof their IP to dodge rate limits.
+const TRUST_PROXY = process.env.TRUST_PROXY;
+if (TRUST_PROXY) app.set('trust proxy', ['1', 'true'].includes(TRUST_PROXY) ? 'loopback, linklocal, uniquelocal' : TRUST_PROXY);
+
+const CSP = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
+  "font-src 'self'", "connect-src 'self'", "manifest-src 'self'", "worker-src 'self'",
+  "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"
+].join('; ');
+
 app.use((req, res, next) => {
-  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' });
+  res.set({
+    'Content-Security-Policy': CSP,
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'same-origin',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+  });
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000');
+  if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
   next();
 });
+app.use(express.json({ limit: '5mb' }));
 
 /* ---------- auth ---------- */
+const scrypt = promisify(crypto.scrypt);
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-const salt = crypto.randomBytes(16);
+const getMeta = k => db.prepare('SELECT value FROM meta WHERE key = ?').get(k)?.value;
+const setMeta = (k, v) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v);
+
+let salt = getMeta('password_salt');
+if (!salt) { salt = crypto.randomBytes(16).toString('hex'); setMeta('password_salt', salt); }
 const pwHash = crypto.scryptSync(PASSWORD, salt, 32);
-const checkPassword = pw => typeof pw === 'string' && crypto.timingSafeEqual(crypto.scryptSync(pw, salt, 32), pwHash);
+if (getMeta('password_hash') !== pwHash.toString('hex')) {
+  // First start, or APP_PASSWORD has changed: sign out every existing session.
+  const { changes } = db.prepare('DELETE FROM sessions').run();
+  setMeta('password_hash', pwHash.toString('hex'));
+  if (changes) console.log(`Password changed: signed out ${changes} session(s).`);
+}
+
+async function checkPassword(pw) {
+  if (typeof pw !== 'string' || pw.length > 1024) return false;
+  return crypto.timingSafeEqual(await scrypt(pw, salt, 32), pwHash);
+}
 
 function getCookie(req, name) {
   const m = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(name + '='));
@@ -46,12 +90,28 @@ function validSession(req) {
 }
 
 const fails = new Map(); // ip -> { n, until }
-app.post('/api/login', (req, res) => {
-  const ip = req.ip, f = fails.get(ip);
-  if (f && f.n >= 8 && f.until > Date.now()) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
-  if (!checkPassword(req.body?.password)) {
-    const cur = f && f.until > Date.now() ? f : { n: 0 };
-    fails.set(ip, { n: cur.n + 1, until: Date.now() + 15 * 6e4 });
+let globalFails = [];     // timestamps of recent failed logins from any client
+let loginsInFlight = 0;
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, f] of fails) if (f.until <= now) fails.delete(ip);
+  globalFails = globalFails.filter(t => t > now - WINDOW_MS);
+}, 60e3).unref();
+
+app.post('/api/login', async (req, res) => {
+  const now = Date.now(), ip = req.ip || 'unknown';
+  const f = fails.get(ip)?.until > now ? fails.get(ip) : null;
+  globalFails = globalFails.filter(t => t > now - WINDOW_MS);
+  if (f && f.n >= MAX_FAILS_PER_IP) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
+  if (globalFails.length >= MAX_FAILS_GLOBAL) return res.status(429).json({ error: 'Login is temporarily locked after many failed attempts. Try again in 15 minutes.' });
+  if (loginsInFlight >= MAX_CONCURRENT_LOGINS) return res.status(429).json({ error: 'Too many login attempts at once. Try again in a moment.' });
+
+  let ok;
+  loginsInFlight++;
+  try { ok = await checkPassword(req.body?.password); } finally { loginsInFlight--; }
+  if (!ok) {
+    fails.set(ip, { n: (f?.n || 0) + 1, until: now + WINDOW_MS });
+    globalFails.push(now);
     return res.status(401).json({ error: 'Wrong password.' });
   }
   fails.delete(ip);
@@ -75,6 +135,10 @@ app.post('/api/logout', (req, res) => {
   const tok = getCookie(req, 'sid');
   if (tok) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(tok));
   res.clearCookie('sid', { path: '/' }).json({ ok: true });
+});
+app.post('/api/logout-others', (req, res) => {
+  const { changes } = db.prepare('DELETE FROM sessions WHERE token_hash != ?').run(sha(getCookie(req, 'sid')));
+  res.json({ ended: changes });
 });
 
 /* ---------- validation ---------- */
@@ -178,7 +242,7 @@ if (fs.existsSync(dist)) {
     index: false,
     setHeaders: (res, p) => res.set('Cache-Control', p.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache')
   }));
-  app.use((req, res, next) => (req.method === 'GET' ? res.set('Cache-Control', 'no-cache').sendFile(path.join(dist, 'index.html')) : next()));
+  app.use((req, res, next) => (req.method === 'GET' || req.method === 'HEAD' ? res.set('Cache-Control', 'no-cache').sendFile(path.join(dist, 'index.html')) : next()));
 }
 
 app.listen(PORT, () => console.log(`Sleep Calculator running on http://localhost:${PORT}`));

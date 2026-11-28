@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useData, useToast } from '../store.jsx';
 import { Card } from '../components/ui.jsx';
+import { api } from '../api.js';
 
 const LEGACY_KEY = 'sleepcalc.v1'; // data saved by the original single-file version
 
@@ -101,8 +102,15 @@ export default function Settings() {
       </Card>
 
       <Card title="Account">
-        <p className="hint">You stay logged in on this device for 180 days.</p>
-        <div className="btn-row"><button type="button" className="btn ghost" onClick={logout}>Log out</button></div>
+        <p className="hint">You stay logged in on each device for 180 days. Lost a phone? Log out your other devices. Changing <code>APP_PASSWORD</code> on the server logs out every device.</p>
+        <div className="btn-row">
+          <button type="button" className="btn ghost" onClick={logout}>Log out</button>
+          <button type="button" className="btn ghost" onClick={async () => {
+            if (!confirm('Log out every other device that is signed in? This device stays logged in.')) return;
+            try { const r = await api.post('/api/logout-others'); toast(r.ended ? `Logged out ${r.ended} other session${r.ended > 1 ? 's' : ''}.` : 'No other devices were logged in.'); }
+            catch (e) { toast(`Couldn't log out other devices: ${e.message}`); }
+          }}>Log out other devices</button>
+        </div>
       </Card>
     </>
   );

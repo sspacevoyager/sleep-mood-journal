@@ -97,7 +97,7 @@ server {
 | `APP_PASSWORD` | (required) | Login password, at least 8 characters. |
 | `PORT` | `8787` (`8080` in Docker) | HTTP port. |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Directory for `sleep.db`. |
-| `TRUST_PROXY` | (unset) (`1` in Compose) | Set to `1` behind a single reverse proxy, so client IPs and HTTPS are detected correctly. |
+| `TRUST_PROXY` | (unset) (`1` in Compose) | Set to `1` behind a reverse proxy, so client IPs and HTTPS are detected correctly. Forwarded headers are then only trusted from loopback and private-network addresses. |
 | `COOKIE_SECURE` | auto | `1` or `0` to force the `Secure` cookie flag. Auto means secure when served over HTTPS. |
 
 ## Operations
@@ -105,10 +105,18 @@ server {
 | Task | Command |
 | --- | --- |
 | Update | `git pull && docker compose up -d --build` |
-| Change password | Edit `.env`, then `docker compose up -d` |
+| Change password | Edit `.env`, then `docker compose up -d`. This signs out every device. |
 | Logs | `docker compose logs -f` |
 | Backup (in the app) | Settings → Download backup (JSON, restorable from the same screen) |
 | Backup (database file) | `docker compose stop && docker compose cp sleep:/data/sleep.db ./sleep-backup.db && docker compose start` |
+
+## Security
+
+- **Login and sessions:** one password, hashed with scrypt. Sessions are stored hashed, last 180 days, and use `HttpOnly`, `SameSite` and `Secure` cookies.
+- **Brute-force protection:** per-client and global limits on failed logins.
+- **Request protection:** CSRF header checks, a strict Content-Security-Policy, HSTS over HTTPS, and no caching of API responses.
+
+The data is not encrypted on disk, so protect the server and your backup files. See [SECURITY.md](SECURITY.md) for the full model and how to report a vulnerability.
 
 ## Development
 
@@ -136,7 +144,7 @@ The second command serves the app on http://localhost:5173 with hot reload and p
 npm test
 ```
 
-The tests cover the sleep and alert logic and the HTTP API, including auth, validation and import/export.
+The tests cover the sleep and alert logic and the HTTP API, including auth, sessions, rate limiting, security headers, validation and import/export.
 
 ### Project structure
 
@@ -160,6 +168,7 @@ All endpoints except login and health require a session cookie. Requests that ch
 | --- | --- | --- |
 | `POST` | `/api/login` | `{ password }` → sets the session cookie |
 | `POST` | `/api/logout` | Ends the session |
+| `POST` | `/api/logout-others` | Ends all other sessions |
 | `GET` | `/api/state` | Entries, habit log, settings, schedule, habits, reminders |
 | `PUT` / `DELETE` | `/api/entries/:date` | Save or delete the diary entry for `YYYY-MM-DD` |
 | `PUT` | `/api/habit-log/:date` | `{ habits: [...] }` |
