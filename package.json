@@ -1,0 +1,27 @@
+{
+  "name": "sleep-calculator",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Sleep calculator, sleep & mood diary, insights, habits and reminders. Self-hosted.",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "node --watch --env-file-if-exists=.env server/index.js",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "recharts": "^3.11.2",
+    "vite": "^8.4.0"
+  }
+}

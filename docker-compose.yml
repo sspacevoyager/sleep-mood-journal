@@ -1,0 +1,16 @@
+services:
+  sleep:
+    build: .
+    container_name: sleep-calculator
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"   # only reachable via your reverse proxy; change to "8080:8080" to expose directly
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in the .env file}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+    volumes:
+      - sleep-data:/data
+
+volumes:
+  sleep-data:
