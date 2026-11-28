@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useData, useToast } from '../store.jsx';
 import { Card, Scale, Level } from '../components/ui.jsx';
-import { SCALES, TAGS, blankEntry, derive, level, moodColor, moodText, computeAlerts, series } from '../lib/sleep.js';
+import { SCALES, TAGS, blankEntry, derive, level, moodColor, moodText, computeAlerts, series, mergeCheckins, dailyMood } from '../lib/sleep.js';
 import { dkey, dur, todayKey } from '../lib/time.js';
 
 export default function Diary() {
-  const { data, fmt, saveEntry, deleteEntry } = useData();
+  const { data, fmt, saveEntry, deleteEntry, deleteCheckin } = useData();
   const toast = useToast();
-  const [date, setDate] = useState(todayKey);
+  const [params] = useSearchParams();
+  const [date, setDate] = useState(() => { const d = params.get('date'); return d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= todayKey() ? d : todayKey(); });
+  const dayCheckins = data.checkins.filter(c => c.date === date);
   const existing = data.entries[date];
   const [draft, setDraft] = useState(() => existing ? { ...blankEntry(data.settings, data.plan), ...existing } : blankEntry(data.settings, data.plan));
   const [support, setSupport] = useState(false);
@@ -28,11 +31,12 @@ export default function Diary() {
     if (!r) { toast('Please enter when you went to bed and woke up.'); return; }
     const clean = { ...draft };
     for (const f of ['lat', 'waso', 'wakings', 'caff', 'alc', 'exer', 'nap']) clean[f] = clean[f] === '' ? 0 : +clean[f];
-    const before = new Set(data.settings.alerts ? computeAlerts(data.entries, data.settings).map(a => a.id) : []);
+    const alertsFor = entries => computeAlerts(mergeCheckins(entries, data.checkins), data.settings, dailyMood(entries, data.checkins));
+    const before = new Set(data.settings.alerts ? alertsFor(data.entries).map(a => a.id) : []);
     setSaving(true);
     try {
       await saveEntry(date, clean);
-      const after = data.settings.alerts ? computeAlerts({ ...data.entries, [date]: clean }, data.settings) : [];
+      const after = data.settings.alerts ? alertsFor({ ...data.entries, [date]: clean }) : [];
       toast(after.some(a => a.level === 'warn' && !before.has(a.id)) ? 'Saved. There\'s a new pattern notice on the Insights tab.' : 'Saved.');
       const lowDays = series({ ...data.entries, [date]: clean }, 5).filter(x => x.e?.mood != null && x.e.mood <= -2).length;
       setSupport(clean.mood === -3 || (clean.mood != null && clean.mood <= -2 && lowDays >= 3));
@@ -68,6 +72,19 @@ export default function Diary() {
         <Scale name="quality" scale={SCALES.quality} value={draft.quality} onChange={v => set({ quality: v })} />
 
         <h3>Today</h3>
+        {dayCheckins.length > 0 && (
+          <div className="checkins">
+            <span className="lbl">Check-ins</span>
+            {dayCheckins.map(c => (
+              <div className="checkin-row" key={c.id}>
+                <span className="ct">{fmt.t(new Date(c.ts))}</span>
+                <span className="mood-pill" style={{ '--mc': moodColor(c.mood) }}>{moodText(c.mood)}</span>
+                <span className="cn">{[c.energy != null && `energy ${c.energy}/5`, c.note].filter(Boolean).join(' · ')}</span>
+                <button type="button" className="icon-btn" aria-label="Delete check-in" onClick={() => confirm('Delete this check-in?') && deleteCheckin(c.id)}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
         <Scale name="mood" scale={SCALES.mood} value={draft.mood} onChange={v => set({ mood: v })} />
         <Scale name="energy" scale={SCALES.energy} value={draft.energy} onChange={v => set({ energy: v })} />
         <div className="grid2">
@@ -82,6 +99,13 @@ export default function Diary() {
           <label className="field"><span className="lbl">Alcoholic drinks</span><input type="number" inputMode="numeric" min="0" max="30" value={draft.alc} onChange={numField('alc')} /></label>
           <label className="field"><span className="lbl">Exercise (min)</span><input type="number" inputMode="numeric" min="0" max="600" step="5" value={draft.exer} onChange={numField('exer')} /></label>
           <label className="field"><span className="lbl">Naps (min)</span><input type="number" inputMode="numeric" min="0" max="600" step="5" value={draft.nap} onChange={numField('nap')} /></label>
+        </div>
+        <h3>Yesterday's rhythm</h3>
+        <p className="hint">Regular daily anchors help keep sleep and mood steady. Skip any you don't remember.</p>
+        <div className="grid3">
+          <label className="field"><span className="lbl">First contact with someone</span><input type="time" value={draft.contact} onChange={e => set({ contact: e.target.value })} /></label>
+          <label className="field"><span className="lbl">Started work or main activity</span><input type="time" value={draft.activity} onChange={e => set({ activity: e.target.value })} /></label>
+          <label className="field"><span className="lbl">Dinner</span><input type="time" value={draft.dinner} onChange={e => set({ dinner: e.target.value })} /></label>
         </div>
         <div className="field">
           <span className="lbl" id="lbl-tags">Tags</span>

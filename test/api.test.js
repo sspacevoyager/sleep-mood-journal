@@ -116,6 +116,95 @@ describe('core API', () => {
   });
 });
 
+describe('push notifications', () => {
+  test('creates VAPID keys once, validates and stores subscriptions', async () => {
+    const dataDir = tempDir();
+    let srv = await startServer({ dataDir });
+    const c = client(srv.url);
+    await c.login();
+    const { publicKey, devices } = await (await c.call('GET', '/api/push')).json();
+    assert.match(publicKey, /^[A-Za-z0-9_-]{80,}$/);
+    assert.equal(devices, 0);
+
+    const sub = { endpoint: 'https://push.example.com/abc', keys: { p256dh: 'BPk', auth: 'xyz' } };
+    assert.equal((await c.call('POST', '/api/push/subscribe', { subscription: { ...sub, endpoint: 'http://insecure.example.com/x' } })).status, 400);
+    assert.equal((await c.call('POST', '/api/push/subscribe', { subscription: { endpoint: 'https://x.example.com' } })).status, 400);
+    assert.equal((await (await c.call('POST', '/api/push/subscribe', { subscription: sub })).json()).devices, 1);
+    assert.equal((await (await c.call('POST', '/api/push/subscribe', { subscription: sub })).json()).devices, 1); // idempotent
+    await srv.stop();
+
+    srv = await startServer({ dataDir });
+    const c2 = client(srv.url); await c2.login();
+    const again = await (await c2.call('GET', '/api/push')).json();
+    assert.equal(again.publicKey, publicKey); // keys survive restarts, so subscriptions stay valid
+    assert.equal(again.devices, 1);
+    assert.equal((await (await c2.call('POST', '/api/push/unsubscribe', { endpoint: sub.endpoint })).json()).devices, 0);
+    await srv.stop();
+  });
+});
+
+describe('check-ins', () => {
+  test('saves idempotently, validates and deletes', async () => {
+    const srv = await startServer();
+    const c = client(srv.url);
+    await c.login();
+    const ci = { ts: '2026-03-01T09:15:00.000Z', date: '2026-03-01', mood: 2, energy: 4, note: 'Good morning', extra: 1 };
+    assert.equal((await c.call('PUT', '/api/checkins/abc12345', ci)).status, 200);
+    assert.equal((await c.call('PUT', '/api/checkins/abc12345', { ...ci, mood: 1 })).status, 200); // retry/update, not a duplicate
+    assert.equal((await c.call('PUT', '/api/checkins/abc12346', { ...ci, mood: null })).status, 400);
+    assert.equal((await c.call('PUT', '/api/checkins/bad id!', ci)).status, 400);
+    assert.equal((await c.call('PUT', '/api/checkins/abc12347', { ...ci, ts: 'nope' })).status, 400);
+    let { checkins } = await (await c.call('GET', '/api/state')).json();
+    assert.equal(checkins.length, 1);
+    assert.deepEqual({ mood: checkins[0].mood, energy: checkins[0].energy, note: checkins[0].note, extra: checkins[0].extra }, { mood: 1, energy: 4, note: 'Good morning', extra: undefined });
+
+    const exp = await (await c.call('GET', '/api/export')).json();
+    assert.equal(exp.checkins.length, 1);
+    await c.call('DELETE', '/api/checkins/abc12345');
+    ({ checkins } = await (await c.call('GET', '/api/state')).json());
+    assert.equal(checkins.length, 0);
+    await c.call('POST', '/api/import', exp);
+    ({ checkins } = await (await c.call('GET', '/api/state')).json());
+    assert.equal(checkins.length, 1); // restored from the backup
+    await srv.stop();
+  });
+});
+
+describe('backups', () => {
+  test('writes a snapshot on start, lists, downloads and rotates', async () => {
+    const dataDir = tempDir();
+    const srv = await startServer({ dataDir, env: { BACKUP_KEEP: '2' } });
+    const c = client(srv.url);
+    await c.login();
+    let r = await (await c.call('GET', '/api/backups')).json();
+    assert.equal(r.enabled, true);
+    assert.equal(r.backups.length, 1);
+    assert.match(r.backups[0].name, /^sleep-\d{4}-\d{2}-\d{2}\.db$/);
+    const file = await c.call('GET', `/api/backups/${r.backups[0].name}`);
+    assert.equal(file.status, 200);
+    assert.equal(Buffer.from(await file.arrayBuffer()).subarray(0, 15).toString(), 'SQLite format 3');
+    assert.equal((await c.call('GET', '/api/backups/..%2Fsleep.db')).status, 404);
+    assert.equal((await c.call('GET', '/api/backups/sleep.db')).status, 404);
+
+    // rotation keeps only BACKUP_KEEP files
+    const fs = await import('node:fs');
+    for (const d of ['2026-01-01', '2026-01-02']) fs.copyFileSync(path.join(dataDir, 'backups', r.backups[0].name), path.join(dataDir, 'backups', `sleep-${d}.db`));
+    r = await (await c.call('POST', '/api/backups')).json();
+    assert.equal(r.backups.length, 2);
+    assert.ok(!r.backups.some(b => b.name === 'sleep-2026-01-01.db'));
+    await srv.stop();
+  });
+
+  test('can be turned off', async () => {
+    const srv = await startServer({ env: { BACKUPS: '0' } });
+    const c = client(srv.url);
+    await c.login();
+    assert.deepEqual(await (await c.call('GET', '/api/backups')).json(), { enabled: false, keep: 14, backups: [] });
+    assert.equal((await c.call('POST', '/api/backups')).status, 400);
+    await srv.stop();
+  });
+});
+
 describe('sessions', () => {
   test('changing APP_PASSWORD signs out existing sessions; restarting with the same password does not', async () => {
     const dataDir = tempDir();
@@ -185,5 +274,18 @@ describe('static app', () => {
       assert.match(r.headers.get('content-security-policy'), /script-src 'self'/);
     }
     await srv.stop();
+  });
+});
+
+describe('shutdown', () => {
+  test('closes the database cleanly so sleep.db is self-contained', async () => {
+    const fs = await import('node:fs');
+    const dataDir = tempDir();
+    const srv = await startServer({ dataDir, env: { BACKUPS: '0' } });
+    const c = client(srv.url);
+    await c.login();
+    await c.call('PUT', '/api/entries/2026-04-01', { bed: '23:00', wake: '07:00' });
+    await srv.stop();
+    assert.equal(fs.existsSync(path.join(dataDir, 'sleep.db-wal')), false);
   });
 });

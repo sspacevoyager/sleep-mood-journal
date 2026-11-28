@@ -1,6 +1,6 @@
 {
   "name": "sleep-calculator",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Self-hosted sleep calculator and sleep & mood diary with insights, habits and reminders.",
   "license": "MIT",
@@ -21,7 +21,8 @@
     "test": "node --test --disable-warning=ExperimentalWarning \"test/**/*.test.js\""
   },
   "dependencies": {
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.0",

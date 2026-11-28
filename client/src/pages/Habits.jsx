@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useData, useToast } from '../store.jsx';
 import { Card, Level, Icon } from '../components/ui.jsx';
 import { habitDone, level, remDesc, remMin, streak } from '../lib/sleep.js';
 import { addDays, dkey, download, dur, toMin, todayKey, wrap } from '../lib/time.js';
 import { icsText } from '../lib/ics.js';
 import { notify } from '../reminders.js';
+import { api } from '../api.js';
+import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from '../push.js';
 
 export default function Habits() {
   const { data, fmt, setHabitDone, setKV } = useData();
@@ -13,7 +15,6 @@ export default function Habits() {
   const k = todayKey();
   const [newHabit, setNewHabit] = useState('');
   const [rem, setRem] = useState({ label: '', anchor: 'fixed', time: '12:00', off: 30 });
-  const [perm, setPerm] = useState(() => ('Notification' in window ? Notification.permission : 'unsupported'));
 
   const sleepMin = wrap(toMin(plan.wake) - toMin(plan.bed)) - settings.latency;
   const cycles = sleepMin / settings.cycle;
@@ -98,23 +99,62 @@ export default function Habits() {
         </details>
       </Card>
 
-      <Card title="Deliver reminders">
-        <p className="hint">The <strong>calendar file</strong> adds repeating events with alerts to your phone or computer calendar and works even when the app is closed. Re-download it after changing times.
-          <strong> App notifications</strong> appear while the app is open; on Android they also work from the installed app.</p>
-        <div className="btn-row">
-          <button type="button" className="btn primary" onClick={() => {
-            if (!reminders.some(r => r.on)) { toast('Turn on at least one reminder first.'); return; }
-            download('sleep-reminders.ics', icsText(reminders, plan), 'text/calendar');
-            toast('Open the downloaded file to add the reminders to your calendar. If you re-import after changes, delete the old events first.', 7000);
-          }}>Download calendar file (.ics)</button>
-          {perm !== 'granted' && perm !== 'unsupported' && <button type="button" className="btn" onClick={async () => { try { setPerm(await Notification.requestPermission()); } catch {} }}>Enable notifications</button>}
-          <button type="button" className="btn ghost" onClick={() => notify({ id: 'test', label: 'Test reminder' }, 'This is how reminders will look.', toast)}>Test</button>
-        </div>
-        <p className="hint" style={{ marginTop: 10 }}>
-          {perm === 'unsupported' ? 'This browser doesn\'t support notifications. Use the calendar file instead.'
-            : perm === 'granted' ? 'Notifications are on.' : perm === 'denied' ? 'Notifications are blocked in your browser settings. The calendar file still works.' : 'Notifications are off.'}
-        </p>
-      </Card>
+      <DeliveryCard />
     </>
+  );
+}
+
+function DeliveryCard() {
+  const { data } = useData();
+  const toast = useToast();
+  const { reminders, plan } = data;
+  const [sub, setSub] = useState(undefined); // undefined = checking
+  const [devices, setDevices] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    currentSubscription().then(s => setSub(s)).catch(() => setSub(null));
+    api.get('/api/push').then(r => setDevices(r.devices)).catch(() => {});
+  }, []);
+
+  const run = fn => async () => {
+    setBusy(true);
+    try { await fn(); } catch (e) { toast(e.message, 7000); }
+    setBusy(false);
+  };
+  const supported = pushSupported();
+  const needsInstall = isIOS() && !isStandalone();
+
+  return (
+    <Card title="Deliver reminders">
+      <h3 style={{ marginTop: 0 }}>Push notifications</h3>
+      <p className="hint">Your server sends reminders to this device at the right time, even when the app is closed.
+        {needsInstall && <> On iPhone and iPad this works once the app is on your Home Screen (Share → Add to Home Screen), opened from there.</>}</p>
+      <div className="btn-row">
+        {sub ? <>
+          <button type="button" className="btn" disabled={busy} onClick={run(async () => { const r = await api.post('/api/push/test'); toast(r.sent ? `Test sent to ${r.sent} device${r.sent > 1 ? 's' : ''}.` : 'Couldn\'t deliver the test. Check that notifications are allowed.'); })}>Send test</button>
+          <button type="button" className="btn ghost" disabled={busy} onClick={run(async () => { await disablePush(); setSub(null); setDevices(d => Math.max(0, d - 1)); toast('Push notifications turned off on this device.'); })}>Turn off on this device</button>
+        </> : (
+          <button type="button" className="btn primary" disabled={busy || !supported || sub === undefined} onClick={run(async () => { const r = await enablePush(); setSub(await currentSubscription()); setDevices(r.devices); toast('Push notifications are on for this device.'); })}>
+            Enable on this device
+          </button>
+        )}
+      </div>
+      <p className="hint" style={{ marginTop: 10 }}>
+        {!supported ? 'This browser doesn\'t support push notifications. Use the calendar file below.'
+          : sub ? `On for this device.${devices > 1 ? ` ${devices} devices in total.` : ''}` : devices ? `Off on this device. On for ${devices} other device${devices > 1 ? 's' : ''}.` : 'Off.'}
+      </p>
+
+      <h3>Calendar file</h3>
+      <p className="hint">Adds repeating events with alerts to your phone or computer calendar. Works without notifications, but re-download it after changing times.</p>
+      <div className="btn-row">
+        <button type="button" className="btn" onClick={() => {
+          if (!reminders.some(r => r.on)) { toast('Turn on at least one reminder first.'); return; }
+          download('sleep-reminders.ics', icsText(reminders, plan), 'text/calendar');
+          toast('Open the downloaded file to add the reminders to your calendar. If you re-import after changes, delete the old events first.', 7000);
+        }}>Download calendar file (.ics)</button>
+        {!sub && <button type="button" className="btn ghost" onClick={() => notify({ id: 'test', label: 'Test reminder' }, 'In-app reminders appear while the app is open.', toast)}>Test in-app reminder</button>}
+      </div>
+    </Card>
   );
 }

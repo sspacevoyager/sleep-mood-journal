@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { circStats, dkey, addDays, wrap, dur } from '../client/src/lib/time.js';
 import { derive, target, level, sleepDebt, computeAlerts, moodSwing, series, remMin, DEFAULT_SETTINGS } from '../client/src/lib/sleep.js';
@@ -83,4 +83,95 @@ test('calendar export contains one daily event per enabled reminder', () => {
   assert.match(ics, /SUMMARY:Wind down\\, dim lights/);
   assert.match(ics, /DTSTART:\d{8}T220000/);
   assert.ok(ics.includes('\r\n'));
+});
+
+test('daily mood prefers the diary rating and keeps the range from check-ins', async () => {
+  const { dailyMood, mergeCheckins } = await import('../client/src/lib/sleep.js');
+  const entries = { '2026-03-01': entry('23:00', '07:00', { mood: 0 }), '2026-03-02': entry('23:00', '07:00') };
+  const checkins = [
+    { date: '2026-03-01', mood: 2, energy: 4 }, { date: '2026-03-01', mood: -1 },
+    { date: '2026-03-02', mood: 1, energy: 3 }, { date: '2026-03-02', mood: 2, energy: 5 },
+    { date: '2026-03-03', mood: -2 }
+  ];
+  const m = dailyMood(entries, checkins);
+  assert.deepEqual(m['2026-03-01'], { mood: 0, min: -1, max: 2, checkins: 2 });
+  assert.deepEqual(m['2026-03-02'], { mood: 1.5, min: 1, max: 2, checkins: 2 });
+  assert.deepEqual(m['2026-03-03'], { mood: -2, min: -2, max: -2, checkins: 1 }); // check-in only day still counts
+  const merged = mergeCheckins(entries, checkins);
+  assert.equal(merged['2026-03-01'].mood, 0); // diary value kept
+  assert.equal(merged['2026-03-02'].mood, 2); // filled from check-ins (1.5 rounds to 2)
+  assert.equal(merged['2026-03-02'].energy, 4);
+  assert.equal(merged['2026-03-03'], undefined); // no sleep entry is invented
+  assert.equal(entries['2026-03-02'].mood, undefined); // input not mutated
+});
+
+describe('personal baseline alerts', async () => {
+  const { baseline } = await import('../client/src/lib/sleep.js');
+  // 4 weeks of steady ~7h 45m nights and balanced mood, then the recent days vary per test
+  const history = () => {
+    const e = {};
+    for (let i = 3; i <= 30; i++) e[daysAgo(i)] = entry(i % 2 ? '23:15' : '23:00', '07:00', { mood: 0, energy: 3, quality: 3 });
+    return e;
+  };
+
+  test('baseline needs at least 10 nights and ignores the last 3 days', () => {
+    const e = history();
+    e[daysAgo(0)] = entry('03:00', '06:00');
+    const b = baseline(e);
+    assert.equal(b.nights, 28);
+    assert.ok(Math.abs(b.sleep - 472.5) < 1);
+    assert.equal(b.mood, 0);
+    assert.equal(baseline({ [daysAgo(4)]: entry('23:00', '07:00') }), null);
+  });
+
+  test('flags sleeping well below your own normal while feeling energetic', () => {
+    const e = history();
+    for (let i = 0; i < 3; i++) e[daysAgo(i)] = entry('00:45', '07:00', { mood: 1, energy: 4, quality: 4 }); // 6h 15m: not "short" by the fixed rule
+    const ids = computeAlerts(e, S).map(a => a.id);
+    assert.ok(ids.includes('less-need'), ids.join());
+    assert.ok(!ids.includes('short-high'));
+  });
+
+  test('notes a drop below normal without other signs as information only', () => {
+    const e = history();
+    for (let i = 0; i < 3; i++) e[daysAgo(i)] = entry('00:45', '07:00', { mood: 0, energy: 3 });
+    const a = computeAlerts(e, S).find(x => x.id === 'sleep-drop');
+    assert.equal(a?.level, 'info');
+  });
+
+  test('detects sleep shrinking night after night', () => {
+    const e = history();
+    e[daysAgo(3)] = entry('23:00', '07:00'); e[daysAgo(2)] = entry('23:45', '07:00'); e[daysAgo(1)] = entry('00:30', '07:00'); e[daysAgo(0)] = entry('01:15', '07:00');
+    assert.ok(computeAlerts(e, S).some(a => a.id === 'sleep-decline'));
+  });
+
+  test('detects mood rising or falling over several days', () => {
+    const up = history(), down = history();
+    [-0, 1, 1, 2, 3].forEach((m, i) => { up[daysAgo(4 - i)] = entry('23:00', '07:00', { mood: m, energy: 3 }); });
+    [0, -1, -1, -2, -2].forEach((m, i) => { down[daysAgo(4 - i)] = entry('23:00', '07:00', { mood: m, energy: 3 }); });
+    assert.ok(computeAlerts(up, S).some(a => a.id === 'mood-rising'));
+    const downIds = computeAlerts(down, S).map(a => a.id);
+    assert.ok(downIds.includes('mood-falling') || downIds.includes('low'), downIds.join());
+  });
+
+  test('a stable month raises nothing', () => {
+    const e = history();
+    for (let i = 0; i < 3; i++) e[daysAgo(i)] = entry('23:00', '07:00', { mood: 0, energy: 3 });
+    assert.deepEqual(computeAlerts(e, S), []);
+  });
+});
+
+test('rhythm score counts anchors within 45 minutes of your habitual time', async () => {
+  const { rhythm } = await import('../client/src/lib/sleep.js');
+  const steady = {};
+  for (let i = 0; i <= 28; i++) steady[daysAgo(i)] = entry('23:00', '07:00', { contact: '08:00', activity: '09:00', dinner: '18:30' });
+  const r = rhythm(steady);
+  assert.equal(r.days, 7);
+  assert.equal(Math.round(r.score * 10) / 10, 5);
+  assert.equal(r.anchors.find(a => a.key === 'dinner').mean, 18 * 60 + 30);
+
+  const messy = structuredClone(steady);
+  for (let i = 0; i <= 6; i++) messy[daysAgo(i)] = entry(i % 2 ? '01:30' : '23:00', i % 2 ? '10:00' : '07:00', { contact: i % 2 ? '12:00' : '08:00', activity: '09:00', dinner: i % 2 ? '21:00' : '18:30' });
+  assert.ok(rhythm(messy).score < 4);
+  assert.equal(rhythm({}).score, null);
 });

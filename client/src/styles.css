@@ -247,3 +247,65 @@ details.more[open] summary { margin-bottom: 6px; }
   .toolbar .seg { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- Header actions, check-in sheet ---------- */
+.top-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.link-btn { background: none; border: 0; color: var(--primary); font-weight: 650; font-size: 14px; cursor: pointer; padding: 10px 0 0; }
+.sheet-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(15, 27, 51, .35); display: flex; align-items: flex-end; justify-content: center; animation: fade .15s ease-out; }
+.sheet { width: min(560px, 100%); max-height: 92vh; overflow-y: auto; background: var(--surface); border-radius: 22px 22px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); box-shadow: 0 -10px 40px rgba(15,27,51,.18); animation: up .2s ease-out; }
+@media (min-width: 760px) { .sheet-backdrop { align-items: center; } .sheet { border-radius: 22px; } }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.sheet-head h2 { font-size: 18px; font-weight: 750; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.checkins { margin-top: 10px; }
+.checkin-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.checkin-row:last-child { border-bottom: 0; }
+.checkin-row .ct { font-weight: 650; width: 64px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.checkin-row .cn { flex: 1; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Year calendar ---------- */
+.year-scroll { overflow-x: auto; margin: 10px -4px 0; padding: 0 4px 6px; scrollbar-width: thin; }
+.year-grid { display: flex; gap: 3px; width: max-content; }
+.year-col { display: flex; flex-direction: column; gap: 3px; position: relative; padding-top: 16px; }
+.year-month { position: absolute; top: 0; left: 0; font-size: 10px; color: var(--faint); white-space: nowrap; }
+.year-labels span { height: 12px; font-size: 9px; line-height: 12px; color: var(--faint); padding-right: 4px; }
+.year-cell { width: 12px; height: 12px; border-radius: 3px; border: 0; padding: 0; background: var(--border); cursor: pointer; }
+.year-cell.future { background: transparent; cursor: default; }
+.year-cell.sel { outline: 2px solid var(--text); outline-offset: 1px; }
+.day-detail { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); font-size: 13px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.day-detail b { font-size: 14px; }
+.day-note { color: var(--text); white-space: pre-wrap; margin: 4px 0; }
+
+/* ---------- Daily rhythm ---------- */
+.anchors { margin-top: 8px; }
+.anchor { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 0; font-size: 13px; }
+.anchor .an { font-weight: 600; }
+.anchor .at { font-variant-numeric: tabular-nums; }
+.anchor .meter { grid-column: 1 / -1; margin-top: 2px; }
+
+/* ---------- Appointment report ---------- */
+.report { display: flex; flex-direction: column; gap: 14px; }
+.report-link { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.report-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; }
+.report-title { font-size: 20px !important; }
+.report-tiles { grid-template-columns: repeat(4, 1fr); margin-top: 12px; }
+.report-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.report-table th { text-align: left; font-size: 12px; color: var(--faint); font-weight: 650; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border-strong); }
+.report-table td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.report-table td:first-child { white-space: nowrap; font-weight: 600; }
+.report-foot { text-align: center; }
+@media (max-width: 480px) { .report-tiles { grid-template-columns: repeat(2, 1fr); } }
+@media print {
+  @page { margin: 14mm; }
+  body { background: #fff; font-size: 12px; }
+  .app { max-width: none; padding: 0; }
+  .tabbar, .top, .report-toolbar, .footer, .toasts, .sheet-backdrop { display: none !important; }
+  .card { box-shadow: none; border-color: #d5deeb; break-inside: avoid; padding: 12px 14px; }
+  .report { gap: 10px; }
+  .report-tiles { grid-template-columns: repeat(4, 1fr); }
+  .mood-pill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .recharts-wrapper, .legend i { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+.syncbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; padding: 8px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; background: var(--primary-50); border: 1px solid var(--primary-100); color: var(--primary-600); }
+.syncbar.off { background: var(--ok-bg); border-color: #f6d79b; color: #92400e; }

@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-11-28
+
+### Added
+- Push notifications for reminders, delivered by your server even when the app is closed (Web Push with per-installation VAPID keys, sent in your device's time zone).
+- Quick mood check-ins from any page, any number of times a day. The mood chart shows each day's range.
+- Year-at-a-glance calendar of daily mood or sleep.
+- Automatic daily database snapshots with rotation, listed and downloadable in Settings.
+- Alerts based on your personal 4-week baseline, including sleep dropping night after night and mood rising or falling over several days.
+- Daily rhythm tracking with a regularity score, after the Social Rhythm Metric.
+- Printable 30- or 90-day appointment report.
+- Offline use: the app opens without a connection, and changes are queued and synced when it returns.
+
+### Changed
+- The JSON export format is now version 3 and includes check-ins. Older exports can still be imported.
+
 ## [2.1.0] - 2026-11-28
 
 ### Security
@@ -44,6 +59,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 - Single-page calculator for bedtimes and wake-up times based on 90-minute sleep cycles.
 
+[2.2.0]: https://github.com/sspacevoyager/sleep-calculator/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/sspacevoyager/sleep-calculator/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/sspacevoyager/sleep-calculator/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/sspacevoyager/sleep-calculator/compare/v1.0.0...v1.1.0

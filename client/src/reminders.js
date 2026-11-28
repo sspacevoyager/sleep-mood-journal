@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { remDesc, remMin } from './lib/sleep.js';
 import { addDays, dkey } from './lib/time.js';
+import { pushActiveHere } from './push.js';
 
 const FIRED_KEY = 'reminders.fired';
 const readFired = () => { try { return JSON.parse(localStorage.getItem(FIRED_KEY)) || {}; } catch { return {}; } };
@@ -11,7 +12,7 @@ export async function notify(r, body, toast) {
   const opts = { body: body || remDesc(r), tag: r.id, icon: '/icon.svg', badge: '/icon.svg' };
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) return reg.showNotification(r.label, opts); // works in installed apps on Android
+    if (reg) return reg.showNotification(r.label, opts);
     new Notification(r.label, opts);
   } catch { /* some browsers refuse notifications outside an installed app */ }
 }
@@ -21,6 +22,7 @@ export function useReminderRunner(data, toast) {
   useEffect(() => {
     if (!data) return;
     const check = () => {
+      if (pushActiveHere()) return; // the server sends this device's reminders
       const now = new Date(), nm = now.getHours() * 60 + now.getMinutes(), fired = readFired();
       let changed = false;
       for (const r of data.reminders) {

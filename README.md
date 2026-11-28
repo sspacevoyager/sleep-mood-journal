@@ -19,10 +19,17 @@ A self-hosted sleep calculator and sleep & mood diary. It works out bedtimes and
   - symptom trends, sleep duration, sleep debt with a recovery plan
   - schedule regularity
   - how habits and tags relate to sleep and mood
-- **Pattern alerts** (opt-in): highlights combinations such as several short nights with raised mood or energy, or long sleep with low mood, alongside a personal warning-signs plan.
-- **Habits and reminders**: daily habits with streaks, and reminders relative to your schedule. Reminders are delivered as browser notifications or exported as a recurring calendar (`.ics`) file.
-- **Installable**: a web app manifest and service worker let you add it to a phone's home screen.
-- **Private**: single-password login, no third-party services, and JSON backup and restore.
+- **Quick check-ins**: log mood (and optionally energy, anxiety, irritability and a note) in two taps, as often as you like. Charts show each day's range.
+- **Year at a glance**: a 12-month calendar of daily mood or sleep, modelled on the life chart used in mood care.
+- **Daily rhythm**: tracks five daily anchors (getting up, first contact, start of activity, dinner, bedtime) and scores their regularity, after the Social Rhythm Metric.
+- **Pattern alerts** (opt-in):
+  - compares recent days with your own 4-week baseline
+  - flags sleeping well below your usual while feeling energetic, sleep shrinking night after night, mood rising or falling for several days, and long sleep with low mood
+  - each alert appears next to your personal warning-signs plan
+- **Appointment report**: a one-page 30- or 90-day summary to print or save as PDF.
+- **Habits and reminders**: daily habits with streaks, and reminders relative to your schedule. Reminders arrive as push notifications (even when the app is closed) or as a recurring calendar (`.ics`) file.
+- **Works offline**: the app opens without a connection, and changes are queued on the device and synced when you're back online.
+- **Private**: single-password login, no third-party services apart from the browser's own push service, automatic daily database backups, and JSON export and restore.
 
 > This is a self-tracking tool, not a medical device. Alerts are prompts to pay attention, not a diagnosis.
 
@@ -99,6 +106,10 @@ server {
 | `DATA_DIR` | `./data` (`/data` in Docker) | Directory for `sleep.db`. |
 | `TRUST_PROXY` | (unset) (`1` in Compose) | Set to `1` behind a reverse proxy, so client IPs and HTTPS are detected correctly. Forwarded headers are then only trusted from loopback and private-network addresses. |
 | `COOKIE_SECURE` | auto | `1` or `0` to force the `Secure` cookie flag. Auto means secure when served over HTTPS. |
+| `VAPID_SUBJECT` | project URL | Contact that push services may use, e.g. `mailto:you@example.com`. |
+| `BACKUPS` | `1` | `0` turns off the daily database snapshots. |
+| `BACKUP_KEEP` | `14` | Number of daily snapshots to keep. |
+| `BACKUP_DIR` | `$DATA_DIR/backups` | Where snapshots are written. |
 
 ## Operations
 
@@ -107,8 +118,10 @@ server {
 | Update | `git pull && docker compose up -d --build` |
 | Change password | Edit `.env`, then `docker compose up -d`. This signs out every device. |
 | Logs | `docker compose logs -f` |
-| Backup (in the app) | Settings → Download backup (JSON, restorable from the same screen) |
-| Backup (database file) | `docker compose stop && docker compose cp sleep:/data/sleep.db ./sleep-backup.db && docker compose start` |
+| Backups | Automatic: one snapshot a day in `/data/backups`, the last 14 kept. Download them from Settings → Automatic backups. |
+| Copy backups off the server | `docker compose cp sleep:/data/backups ./sleep-backups` (e.g. from a nightly cron job) |
+| Restore a snapshot | `docker compose stop`, then `docker compose cp ./sleep-YYYY-MM-DD.db sleep:/data/sleep.db`, then `docker compose start` |
+| Export / import | Settings → Export (JSON), restorable from the same screen |
 
 ## Security
 
@@ -117,6 +130,14 @@ server {
 - **Request protection:** CSRF header checks, a strict Content-Security-Policy, HSTS over HTTPS, and no caching of API responses.
 
 The data is not encrypted on disk, so protect the server and your backup files. See [SECURITY.md](SECURITY.md) for the full model and how to report a vulnerability.
+
+## Push notifications
+
+1. Open the app on your phone from your HTTPS address.
+2. On iPhone or iPad (iOS 16.4 or later), add it to the Home Screen first and open it from there.
+3. Go to **Habits → Deliver reminders → Enable on this device**.
+
+The server keeps its own push keys (created on first start) and sends each reminder in your device's time zone. Use **Send test** to check delivery.
 
 ## Development
 
@@ -144,7 +165,11 @@ The second command serves the app on http://localhost:5173 with hot reload and p
 npm test
 ```
 
-The tests cover the sleep and alert logic and the HTTP API, including auth, sessions, rate limiting, security headers, validation and import/export.
+The tests cover:
+- the sleep, alert and rhythm logic
+- push scheduling across time zones
+- the offline queue
+- the HTTP API: auth, sessions, rate limiting, security headers, validation, check-ins, push subscriptions, backups and import/export
 
 ### Project structure
 
@@ -173,6 +198,11 @@ All endpoints except login and health require a session cookie. Requests that ch
 | `PUT` / `DELETE` | `/api/entries/:date` | Save or delete the diary entry for `YYYY-MM-DD` |
 | `PUT` | `/api/habit-log/:date` | `{ habits: [...] }` |
 | `PUT` | `/api/kv/:key` | `settings`, `plan`, `habits` or `reminders` |
+| `PUT` / `DELETE` | `/api/checkins/:id` | Save or delete a quick check-in (id chosen by the client) |
+| `GET` | `/api/push` | Public push key and number of subscribed devices |
+| `POST` | `/api/push/subscribe`, `/api/push/unsubscribe`, `/api/push/test` | Manage push on a device, send a test |
+| `GET` / `POST` | `/api/backups` | List snapshots / create one now |
+| `GET` | `/api/backups/:name` | Download a snapshot |
 | `GET` | `/api/export` | Full backup as JSON |
 | `POST` | `/api/import` | Replace all data from a backup |
 | `GET` | `/api/health` | Health check |

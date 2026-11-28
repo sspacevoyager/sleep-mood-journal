@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ResponsiveContainer, ComposedChart, LineChart, Bar, Line, Cell, XAxis, YAxis, Tooltip, ReferenceLine, ReferenceArea, Brush, CartesianGrid } from 'recharts';
+import { ResponsiveContainer, ComposedChart, LineChart, Bar, Line, Cell, ErrorBar, XAxis, YAxis, Tooltip, ReferenceLine, ReferenceArea, Brush, CartesianGrid } from 'recharts';
 import { useData } from '../store.jsx';
 import { Card, Seg, Tile } from '../components/ui.jsx';
-import { computeAlerts, factorRows, level, logged, moodColor, moodLabel, moodSwing, moodText, MOODS, series, sleepDebt, target, MOOD_COLORS } from '../lib/sleep.js';
+import { baseline, rhythm, computeAlerts, dailyMood, factorRows, level, logged, mergeCheckins, moodColor, moodLabel, moodSwing, moodText, MOODS, series, sleepDebt, target, MOOD_COLORS } from '../lib/sleep.js';
+import YearCalendar from '../components/YearCalendar.jsx';
 import { addDays, avg, circStats, dkey, dur, fromKey, pearson, toMin } from '../lib/time.js';
 
 const RANGES = [{ v: 14, t: '2W' }, { v: 30, t: '1M' }, { v: 90, t: '3M' }, { v: 180, t: '6M' }];
@@ -14,30 +15,34 @@ const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);
 
 export default function Insights() {
   const { data, fmt } = useData();
-  const { entries, settings, plan } = data;
+  const { settings, plan, checkins } = data;
+  const entries = useMemo(() => mergeCheckins(data.entries, checkins), [data.entries, checkins]);
+  const moods = useMemo(() => dailyMood(data.entries, checkins), [data.entries, checkins]);
   const [ui, setUIState] = useState(() => ({ range: 30, view: 'day', sym: ['energy', 'anxiety'], ...loadUI() }));
   const setUI = p => setUIState(u => { const n = { ...u, ...p }; try { localStorage.setItem('insights.ui', JSON.stringify(n)); } catch {} return n; });
-  const total = Object.keys(entries).length;
+  const total = Object.keys(entries).length + checkins.length;
 
   const days = useMemo(() => {
     const s = series(entries, ui.range);
     // 7-day rolling averages use the days before the range too, so the line starts correctly.
     const look = series(entries, ui.range + 6);
     return s.map((x, i) => {
-      const win = look.slice(i, i + 7).filter(y => y.e);
-      const moods = win.filter(y => y.e.mood != null).map(y => y.e.mood);
-      const sleeps = win.map(y => y.d.asleep / 60);
-      const mood = x.e?.mood ?? null;
+      const win = look.slice(i, i + 7);
+      const winMoods = win.map(y => moods[y.k]?.mood).filter(v => v != null);
+      const sleeps = win.filter(y => y.e).map(y => y.d.asleep / 60);
+      const m = moods[x.k], mood = m ? m.mood : null;
+      const bar = mood == null ? null : Math.abs(mood) < 0.12 ? 0.12 : mood;
       return {
-        k: x.k, label: fmt.short(x.k), title: fmt.day(x.k), mood,
-        bar: mood == null ? null : mood === 0 ? 0.12 : mood,
-        avg: moods.length >= 2 ? avg(moods) : null,
+        k: x.k, label: fmt.short(x.k), title: fmt.day(x.k), mood, bar,
+        min: m?.min ?? null, max: m?.max ?? null, checkins: m?.checkins || 0,
+        err: m && m.min !== m.max ? [bar - m.min, m.max - bar] : null,
+        avg: winMoods.length >= 2 ? avg(winMoods) : null,
         sleep: x.d ? x.d.asleep : null, hrs: x.d ? +(x.d.asleep / 60).toFixed(2) : null,
         sleepAvg: sleeps.length >= 2 ? +avg(sleeps).toFixed(2) : null,
         energy: x.e?.energy ?? null, anxiety: x.e?.anxiety ?? null, irrit: x.e?.irrit ?? null
       };
     });
-  }, [entries, ui.range, fmt]);
+  }, [entries, moods, ui.range, fmt]);
 
   const weeks = useMemo(() => {
     const map = new Map();
@@ -68,15 +73,17 @@ export default function Insights() {
   const inRange = logged(series(entries, ui.range));
   const r7 = logged(series(entries, 7));
   const debt = sleepDebt(entries, settings, 7), debt14 = sleepDebt(entries, settings, 14);
-  const moodVals = inRange.filter(x => x.e.mood != null).map(x => x.e.mood);
-  const moodAvg = avg(moodVals);
-  const swing = moodSwing(inRange);
+  const rangeKeys = series(entries, ui.range).map(x => x.k).filter(k => moods[k]);
+  const moodVals = rangeKeys.map(k => Math.round(moods[k].mood));
+  const moodAvg = avg(rangeKeys.map(k => moods[k].mood));
+  const swing = moodSwing(rangeKeys.map(k => ({ k, e: { mood: moods[k].mood } })));
   const bs = r7.length >= 3 ? circStats(r7.map(x => toMin(x.e.bed))) : null;
   const ws = r7.length >= 3 ? circStats(r7.map(x => toMin(x.e.wake))) : null;
   const reg = ws ? Math.max(ws.sd, bs.sd) : null;
   const q = avg(r7.filter(x => x.e.quality != null).map(x => x.e.quality));
   const eff = avg(r7.map(x => x.d.eff));
-  const alerts = settings.alerts ? computeAlerts(entries, settings) : [];
+  const alerts = settings.alerts ? computeAlerts(entries, settings, moods) : [];
+  const B = baseline(entries, moods);
   const corrSet = inRange.filter(x => x.e.mood != null);
   const corr = corrSet.length >= 10 ? pearson(corrSet.map(x => x.d.asleep), corrSet.map(x => x.e.mood)) : null;
   const chartData = ui.view === 'week' ? weeks : days;
@@ -85,6 +92,11 @@ export default function Insights() {
   return (
     <>
       {alerts.length > 0 && <Alerts alerts={alerts} plan={settings.warnPlan} />}
+
+      <div className="report-link">
+        <span className="hint">Seeing a doctor or therapist? Bring a one-page summary.</span>
+        <Link className="btn sm" to="/report">Appointment report</Link>
+      </div>
 
       <div className="toolbar">
         <Seg options={RANGES} value={ui.range} onChange={range => setUI({ range })} label="Time range" small />
@@ -103,6 +115,7 @@ export default function Insights() {
               <Tooltip content={<MoodTip weekly={ui.view === 'week'} />} cursor={{ fill: 'rgba(37,99,235,0.06)' }} />
               <Bar dataKey="bar" maxBarSize={22} radius={3} isAnimationActive={false}>
                 {chartData.map(d => <Cell key={d.k} fill={d.mood == null ? 'transparent' : moodColor(d.mood)} />)}
+                {ui.view === 'day' && <ErrorBar dataKey="err" width={5} strokeWidth={1.5} stroke="#475569" direction="y" />}
               </Bar>
               {ui.view === 'day'
                 ? <Line dataKey="avg" type="monotone" stroke={C.primary} strokeWidth={2.5} dot={false} connectNulls isAnimationActive={false} />
@@ -116,7 +129,7 @@ export default function Insights() {
         </div>
         <div className="legend">
           {ui.view === 'day'
-            ? <><span><i style={{ background: C.primary, height: 3 }} />7-day trend</span><span><i style={{ background: '#10b981', opacity: 0.3 }} />Balanced zone</span></>
+            ? <><span><i style={{ background: C.primary, height: 3 }} />7-day trend</span><span><i style={{ background: '#10b981', opacity: 0.3 }} />Balanced zone</span><span><i style={{ background: '#475569', width: 2 }} />Range within the day</span></>
             : <><span><i style={{ background: '#f59e0b', height: 3 }} />Highest that week</span><span><i style={{ background: '#4f46e5', height: 3 }} />Lowest that week</span></>}
         </div>
         <MoodMix values={moodVals} />
@@ -129,7 +142,13 @@ export default function Insights() {
         )}
       </Card>
 
+      <YearCalendar moods={moods} />
+
       <Card title={`Summary · ${rangeName === '2W' ? 'last 2 weeks' : rangeName === '1M' ? 'last month' : rangeName === '3M' ? 'last 3 months' : 'last 6 months'}`}>
+        <p className="hint" style={{ marginTop: -4, marginBottom: 10 }}>
+          {B ? <>Your usual over the past month: <strong>{dur(B.sleep)}</strong> sleep{B.mood != null && <>, mood <strong>{signed(B.mood)}</strong></>}. Alerts compare recent days with this.</>
+            : 'After about 2 weeks of logging, alerts start comparing recent days with your own usual sleep and mood.'}
+        </p>
         <div className="tiles">
           <Tile k="Avg mood" v={moodAvg != null ? signed(moodAvg) : '—'} s={moodAvg == null ? '' : moodAvg >= 1.5 ? 'elevated' : moodAvg <= -1.5 ? 'low' : 'around balanced'} />
           <Tile k="Mood swings" v={swing == null ? '—' : swing < 0.7 ? 'Stable' : swing < 1.3 ? 'Moderate' : 'Large'} s={swing == null ? 'need more days' : `avg change ${swing.toFixed(1)} / day`} />
@@ -139,6 +158,8 @@ export default function Insights() {
           <Tile k="Regularity (7 d)" v={reg == null ? '—' : reg <= 30 ? 'Steady' : reg <= 60 ? 'Fair' : 'Irregular'} s={ws ? `bed ${fmt.min(bs.mean)} ±${dur(bs.sd)}` : 'need 3+ nights'} />
         </div>
       </Card>
+
+      <RhythmCard entries={entries} />
 
       <Card title="Energy, anxiety & irritability">
         <div className="chips" role="group" aria-label="Show lines">
@@ -298,7 +319,9 @@ function MoodTip({ active, payload, weekly }) {
         <div>Range {moodText(p.min)} to {moodText(p.max)} · {p.n} day{p.n > 1 ? 's' : ''}</div>
         {p.sleep != null && <div>Avg sleep {dur(p.sleep)}</div>}
       </> : <div className="muted">No mood logged</div>) : <>
-        {p.mood != null ? <div><span className="sw" style={{ background: moodColor(p.mood) }} />Mood {moodText(p.mood)} · {moodLabel(p.mood)}</div> : <div className="muted">No mood logged</div>}
+        {p.mood != null ? <div><span className="sw" style={{ background: moodColor(p.mood) }} />Mood {Number.isInteger(p.mood) ? moodText(p.mood) : signed(p.mood)} · {moodLabel(p.mood)}</div> : <div className="muted">No mood logged</div>}
+        {p.min != null && p.min !== p.max && <div>Range {moodText(p.min)} to {moodText(p.max)}</div>}
+        {p.checkins > 0 && <div>{p.checkins} check-in{p.checkins > 1 ? 's' : ''}</div>}
         {p.avg != null && <div>7-day trend {signed(p.avg)}</div>}
         {p.sleep != null && <div>Sleep {dur(p.sleep)}</div>}
       </>}
@@ -316,4 +339,32 @@ function SleepTip({ active, payload }) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return <div className="chart-tip"><b>{p.title}</b>{p.sleep != null ? <div>{dur(p.sleep)} asleep</div> : <div className="muted">Not logged</div>}{p.sleepAvg != null && <div>7-day avg {p.sleepAvg.toFixed(1)} h</div>}</div>;
+}
+
+function RhythmCard({ entries }) {
+  const { fmt } = useData();
+  const r = useMemo(() => rhythm(entries), [entries]);
+  const label = r.score == null ? null : r.score >= 4 ? 'Very regular' : r.score >= 3 ? 'Fairly regular' : 'Irregular';
+  return (
+    <Card title="Daily rhythm" action={r.score != null && <span className="pill">{r.score.toFixed(1)} / 5</span>}>
+      {r.score == null ? (
+        <p className="hint">Fill in "Yesterday's rhythm" in the diary (first contact, start of activity, dinner) for a few days. Together with your sleep times, it shows how regular your days are. Steady daily anchors are one of the most effective ways to keep sleep and mood stable.</p>
+      ) : <>
+        <p className="hint"><strong>{label}</strong> over the last {r.days} days: on average, {r.score.toFixed(1)} of your 5 daily anchors happened within 45 minutes of their usual time.</p>
+        <div className="anchors">
+          {r.anchors.map(a => {
+            const pct = a.n ? Math.round((a.hits / a.n) * 100) : null;
+            return (
+              <div className="anchor" key={a.key}>
+                <span className="an">{a.label}</span>
+                <span className="at">{a.mean != null ? <>{fmt.min(a.mean)} <span className="faint">±{dur(a.sd)}</span></> : <span className="faint">not enough data</span>}</span>
+                <div className="meter" aria-label={pct == null ? 'no data' : `${pct}% on time`}><div className={pct == null ? '' : pct >= 70 ? 'good' : pct >= 40 ? 'ok' : 'bad'} style={{ width: `${pct ?? 0}%` }} /></div>
+              </div>
+            );
+          })}
+        </div>
+        {r.score < 3 && <div className="note">Pick the anchor that varies most and keep it within half an hour every day, weekends included. A fixed wake time is usually the easiest place to start.</div>}
+      </>}
+    </Card>
+  );
 }

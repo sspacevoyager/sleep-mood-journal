@@ -9,6 +9,9 @@ services:
       APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in the .env file}
       TRUST_PROXY: ${TRUST_PROXY:-1}
       COOKIE_SECURE: ${COOKIE_SECURE:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      BACKUPS: ${BACKUPS:-1}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
     volumes:
       - sleep-data:/data
 
